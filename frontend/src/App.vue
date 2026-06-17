@@ -43,21 +43,58 @@
     <div class="flex-1 flex flex-col gap-3 p-4 overflow-y-auto">
       <!-- Register Gauges -->
       <div class="grid grid-cols-4 gap-3">
-        <div v-for="d in store.devices" :key="d.id" v-for="r in d.registers" :k="r.address"
-          class="bg-gray-900 rounded-xl p-3">
-          <div class="text-xs text-gray-400">{{ d.name }}</div>
-          <div class="text-2xl font-bold" :class="d.online ? 'text-orange-400' : 'text-gray-600'">
-            {{ typeof r.value === 'number' ? r.value.toFixed(r.value > 100 ? 0 : 1) : r.value ? 'ON' : 'OFF' }}
+        <template v-for="d in store.devices" :key="d.id">
+          <div v-for="r in d.registers" :key="`${d.id}_${r.address}`"
+            class="rounded-xl p-3 transition-all duration-300"
+            :class="[
+              !store.isPolling && store.stoppedAt ? 'bg-gray-800/60 border border-gray-700' : 'bg-gray-900',
+              !store.isPolling && store.stoppedAt ? 'opacity-80' : ''
+            ]">
+            <div class="flex items-center justify-between">
+              <div class="text-xs text-gray-400">{{ d.name }}</div>
+              <div v-if="!store.isPolling && store.stoppedAt" class="flex items-center gap-1 text-[10px] text-gray-500 bg-gray-800 px-1.5 py-0.5 rounded">
+                <span class="w-1.5 h-1.5 rounded-full bg-gray-500"></span>
+                已停止
+              </div>
+              <div v-else class="flex items-center gap-1 text-[10px] text-green-400 bg-gray-800 px-1.5 py-0.5 rounded">
+                <span class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>
+                实时
+              </div>
+            </div>
+            <div class="text-2xl font-bold mt-1" :class="[
+              !store.isPolling && store.stoppedAt ? 'text-gray-400' : (d.online ? 'text-orange-400' : 'text-gray-600')
+            ]">
+              {{ typeof r.value === 'number' ? r.value.toFixed(r.value > 100 ? 0 : 1) : r.value ? 'ON' : 'OFF' }}
+            </div>
+            <div class="text-xs mt-0.5" :class="!store.isPolling && store.stoppedAt ? 'text-gray-600' : 'text-gray-500'">
+              {{ r.name }} {{ r.unit }}
+            </div>
+            <div v-if="!store.isPolling && store.stoppedAt" class="text-[10px] text-gray-600 mt-1 border-t border-gray-700/50 pt-1">
+              最后采样: {{ new Date(r.updatedAt).toLocaleTimeString() }}
+            </div>
           </div>
-          <div class="text-xs text-gray-500">{{ r.name }} {{ r.unit }}</div>
-        </div>
+        </template>
       </div>
 
       <!-- Chart -->
-      <div class="bg-gray-900 rounded-xl p-3 flex-1">
-        <h3 class="text-sm text-gray-400 mb-2">
-          实时趋势 — {{ store.selectedDevice?.name || '选择设备' }}
-        </h3>
+      <div class="rounded-xl p-3 flex-1 transition-all duration-300"
+        :class="!store.isPolling && store.stoppedAt ? 'bg-gray-900/60 border border-gray-700' : 'bg-gray-900'">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm" :class="!store.isPolling && store.stoppedAt ? 'text-gray-500' : 'text-gray-400'">
+            {{ store.isPolling ? '实时趋势' : '历史趋势' }} — {{ store.selectedDevice?.name || '选择设备' }}
+          </h3>
+          <div v-if="!store.isPolling && store.stoppedAt" class="flex items-center gap-2 text-[11px] text-gray-500">
+            <span class="flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-gray-500"></span>
+              已停止
+            </span>
+            <span>停止于 {{ new Date(store.stoppedAt).toLocaleTimeString() }}</span>
+          </div>
+          <div v-else class="flex items-center gap-1 text-[11px] text-green-400">
+            <span class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>
+            实时采集中
+          </div>
+        </div>
         <TrendChart />
       </div>
 
@@ -93,6 +130,7 @@ function startPoll() {
 
 function stopPoll() {
   store.isPolling = false
+  store.stoppedAt = Date.now()
   if (timer) { clearInterval(timer); timer = null }
 }
 

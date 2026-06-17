@@ -9,6 +9,7 @@ export const useModbusStore = defineStore('modbus', () => {
   const isPolling = ref(false)
   const pollInterval = ref(1000)
   const selectedDevice = ref<Device | null>(null)
+  const stoppedAt = ref<number | null>(null)
 
   const criticalAlarms = computed(() => alarms.value.filter(a => a.level === 'critical' && !a.acknowledged))
   const onlineDevices = computed(() => devices.value.filter(d => d.online))
@@ -50,6 +51,7 @@ export const useModbusStore = defineStore('modbus', () => {
   }
 
   function simulatePoll() {
+    stoppedAt.value = null
     for (const dev of devices.value) {
       if (!dev.online) continue
       for (const reg of dev.registers) {
@@ -91,7 +93,7 @@ export const useModbusStore = defineStore('modbus', () => {
   }
 
   return {
-    devices, alarms, historyData, isPolling, pollInterval, selectedDevice,
+    devices, alarms, historyData, isPolling, pollInterval, selectedDevice, stoppedAt,
     criticalAlarms, onlineDevices,
     initMockDevices, simulatePoll, acknowledgeAlarm, toggleDevice
   }
