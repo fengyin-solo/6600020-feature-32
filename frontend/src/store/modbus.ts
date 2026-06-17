@@ -1,6 +1,10 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { Device, Alarm, ModbusRegister } from '../types'
+
+const STORAGE_KEY = 'modbus_dashboard_state_v1'
+
+export type PollStatus = 'idle' | 'polling' | 'stopped'
 
 export const useModbusStore = defineStore('modbus', () => {
   const devices = ref<Device[]>([])
@@ -8,13 +12,67 @@ export const useModbusStore = defineStore('modbus', () => {
   const historyData = ref<Record<string, { time: number[]; values: number[] }>>({})
   const isPolling = ref(false)
   const pollInterval = ref(1000)
-  const selectedDevice = ref<Device | null>(null)
+  const selectedDeviceId = ref<string | null>(null)
   const stoppedAt = ref<number | null>(null)
+
+  const selectedDevice = computed<Device | null>(() => {
+    if (!selectedDeviceId.value) return null
+    return devices.value.find(d => d.id === selectedDeviceId.value) || null
+  })
+
+  const pollStatus = computed<PollStatus>(() => {
+    if (isPolling.value) return 'polling'
+    if (stoppedAt.value && hasHistory.value) return 'stopped'
+    return 'idle'
+  })
+
+  const hasHistory = computed(() => {
+    return Object.values(historyData.value).some(hd => hd.time.length > 0)
+  })
 
   const criticalAlarms = computed(() => alarms.value.filter(a => a.level === 'critical' && !a.acknowledged))
   const onlineDevices = computed(() => devices.value.filter(d => d.online))
 
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      if (!raw) return false
+      const saved = JSON.parse(raw)
+      if (saved.devices) devices.value = saved.devices
+      if (saved.alarms) alarms.value = saved.alarms
+      if (saved.historyData) historyData.value = saved.historyData
+      if (typeof saved.stoppedAt === 'number') stoppedAt.value = saved.stoppedAt
+      if (typeof saved.pollInterval === 'number') pollInterval.value = saved.pollInterval
+      if (saved.selectedDeviceId) selectedDeviceId.value = saved.selectedDeviceId
+      isPolling.value = false
+      return true
+    } catch (e) {
+      console.warn('Failed to load dashboard state', e)
+      return false
+    }
+  }
+
+  function saveState() {
+    try {
+      const state = {
+        devices: devices.value,
+        alarms: alarms.value,
+        historyData: historyData.value,
+        stoppedAt: stoppedAt.value,
+        pollInterval: pollInterval.value,
+        selectedDeviceId: selectedDeviceId.value,
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    } catch (e) {
+      console.warn('Failed to save dashboard state', e)
+    }
+  }
+
   function initMockDevices() {
+    const loaded = loadState()
+    if (loaded && devices.value.length > 0) {
+      return
+    }
     devices.value = [
       {
         id: 'dev1', name: '温湿度传感器-A区', ip: '192.168.1.101', port: 502, slaveId: 1, online: true,
@@ -47,7 +105,7 @@ export const useModbusStore = defineStore('modbus', () => {
         ]
       },
     ]
-    selectedDevice.value = devices.value[0]
+    selectedDeviceId.value = devices.value[0].id
   }
 
   function simulatePoll() {
@@ -67,7 +125,6 @@ export const useModbusStore = defineStore('modbus', () => {
             historyData.value[key].time.shift()
             historyData.value[key].values.shift()
           }
-          // Check thresholds
           if (reg.name === '温度' && reg.value > 28) {
             alarms.value.unshift({
               id: `a_${Date.now()}`, deviceId: dev.id, register: reg.name,
@@ -80,21 +137,41 @@ export const useModbusStore = defineStore('modbus', () => {
       }
     }
     if (alarms.value.length > 50) alarms.value = alarms.value.slice(0, 50)
+    saveState()
   }
 
   function acknowledgeAlarm(id: string) {
     const a = alarms.value.find(a => a.id === id)
-    if (a) a.acknowledged = true
+    if (a) {
+      a.acknowledged = true
+      saveState()
+    }
   }
 
   function toggleDevice(id: string) {
     const d = devices.value.find(d => d.id === id)
-    if (d) d.online = !d.online
+    if (d) {
+      d.online = !d.online
+      saveState()
+    }
   }
+
+  function markStopped() {
+    stoppedAt.value = Date.now()
+    isPolling.value = false
+    saveState()
+  }
+
+  watch([devices, alarms, historyData, stoppedAt, pollInterval, selectedDeviceId], () => {
+    if (!isPolling.value) {
+      saveState()
+    }
+  }, { deep: true })
 
   return {
     devices, alarms, historyData, isPolling, pollInterval, selectedDevice, stoppedAt,
+    pollStatus, hasHistory, selectedDeviceId,
     criticalAlarms, onlineDevices,
-    initMockDevices, simulatePoll, acknowledgeAlarm, toggleDevice
+    initMockDevices, simulatePoll, acknowledgeAlarm, toggleDevice, markStopped, saveState
   }
 })
